@@ -21,8 +21,9 @@ import {
 } from './storage.js'
 
 const now = () => new Date().toISOString()
-const makeId = () => new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)
+const makeId = () => `${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 17)}-${Math.random().toString(36).slice(2, 6)}`
 const eventId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+const maxOutputBytes = 120_000
 
 const printTable = (rows: string[][]) => {
   const widths = rows[0].map((_, index) => Math.max(...rows.map((row) => row[index].length)))
@@ -58,6 +59,14 @@ const openUrl = (url: string) => {
   const command = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open'
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url]
   spawnSync(command, args, { stdio: 'ignore', shell: false })
+}
+
+const limitOutput = (value = '') => {
+  if (value.length <= maxOutputBytes) return { text: value, truncated: false }
+  return {
+    text: `${value.slice(0, maxOutputBytes)}\n\n[aiflight truncated command output at ${maxOutputBytes} characters]`,
+    truncated: true,
+  }
 }
 
 const program = new Command()
@@ -126,6 +135,8 @@ program
       shell: true,
       encoding: 'utf8',
     })
+    const stdout = limitOutput(result.stdout ?? '')
+    const stderr = limitOutput(result.stderr ?? '')
     appendEvent(cwd, {
       id: eventId(),
       kind: 'command',
@@ -134,8 +145,9 @@ program
       command,
       exitCode: result.status ?? 1,
       durationMs: Date.now() - start,
-      stdout: result.stdout ?? '',
-      stderr: result.stderr ?? '',
+      stdout: stdout.text,
+      stderr: stderr.text,
+      outputTruncated: stdout.truncated || stderr.truncated,
     })
     process.stdout.write(result.stdout ?? '')
     process.stderr.write(result.stderr ?? '')

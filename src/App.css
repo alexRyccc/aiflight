@@ -279,6 +279,22 @@ code.fail {
   margin-top: 14px;
 }
 
+.git-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.git-breakdown span {
+  background: #eef7e7;
+  border: 1px solid #d4e7c8;
+  border-radius: 7px;
+  color: #315b22;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
 .file-list span {
   background: #f1f3ef;
   border: 1px solid #dfe4dc;

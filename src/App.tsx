@@ -70,7 +70,8 @@ const eventIcon = (event: FlightEvent) => {
 
 const commandPreview = (event: FlightEvent) => {
   const output = [event.stdout, event.stderr].filter(Boolean).join('\n').trim()
-  return output || 'No command output captured.'
+  const suffix = event.outputTruncated ? '\n\nOutput was truncated by aiflight.' : ''
+  return `${output || 'No command output captured.'}${suffix}`
 }
 
 function App() {
@@ -192,6 +193,11 @@ function App() {
               <h2>Change Surface</h2>
             </div>
             <p className="statline">{session.finalGit?.diffStat || 'No diff stat captured.'}</p>
+            <div className="git-breakdown" aria-label="Git change breakdown">
+              <span>{session.finalGit?.stagedFiles?.length ?? 0} staged</span>
+              <span>{session.finalGit?.unstagedFiles?.length ?? 0} unstaged</span>
+              <span>{session.finalGit?.untrackedFiles?.length ?? 0} untracked</span>
+            </div>
             <div className="file-list">
               {files.length === 0 ? <p className="muted">No changed files observed.</p> : files.map((file) => <span key={file}>{file}</span>)}
             </div>

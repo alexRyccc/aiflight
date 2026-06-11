@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'fs'
 import { createServer } from 'http'
-import { join, normalize } from 'path'
+import { relative, resolve } from 'path'
 import { fileURLToPath } from 'url'
 import type { FlightSession } from '../shared/session.js'
 
@@ -17,8 +17,8 @@ export const serveReport = (
   session: FlightSession,
   options: { host?: string; port?: number; onReady?: (url: string) => void } = {},
 ) => {
-  const distDir = normalize(join(fileURLToPath(new URL('../../dist', import.meta.url))))
-  const indexFile = join(distDir, 'index.html')
+  const distDir = resolve(fileURLToPath(new URL('../../dist', import.meta.url)))
+  const indexFile = resolve(distDir, 'index.html')
   if (!existsSync(indexFile)) {
     throw new Error('Report UI is not built. Run `npm run build` in the aiflight project.')
   }
@@ -31,9 +31,10 @@ export const serveReport = (
       return
     }
 
-    const safePath = url === '/' ? '/index.html' : url.split('?')[0]
-    const file = normalize(join(distDir, safePath))
-    if (!file.startsWith(distDir) || !existsSync(file)) {
+    const requestPath = decodeURIComponent(url === '/' ? '/index.html' : url.split('?')[0])
+    const file = resolve(distDir, requestPath.replace(/^\/+/, ''))
+    const outsideDist = relative(distDir, file).startsWith('..')
+    if (outsideDist || !existsSync(file)) {
       res.statusCode = 404
       res.end('Not found')
       return

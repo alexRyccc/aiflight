@@ -3,6 +3,9 @@ export type EventKind = 'note' | 'command' | 'snapshot' | 'system'
 export type GitSnapshot = {
   status: string
   changedFiles: string[]
+  stagedFiles?: string[]
+  unstagedFiles?: string[]
+  untrackedFiles?: string[]
   diffStat: string
   diff?: string
 }
@@ -18,6 +21,7 @@ export type FlightEvent = {
   durationMs?: number
   stdout?: string
   stderr?: string
+  outputTruncated?: boolean
   git?: GitSnapshot
 }
 
@@ -63,5 +67,8 @@ export type SessionListItem = {
 export const emptyGitSnapshot = (): GitSnapshot => ({
   status: '',
   changedFiles: [],
+  stagedFiles: [],
+  unstagedFiles: [],
+  untrackedFiles: [],
   diffStat: '',
 })

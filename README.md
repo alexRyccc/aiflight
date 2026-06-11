@@ -41,6 +41,8 @@ Session files are written to `.aiflight/sessions`. The finished report data is w
 
 The workbench shows the session timeline, command evidence with expandable output, change surface, risk checks, next steps, and a PR description block that can be copied directly into GitHub.
 
+Git snapshots include staged, unstaged, and untracked file lists. Command output is capped to keep session files portable, and truncated output is marked in the report.
+
 ## Design
 
 The first versions are intentionally local-first and model-free. `aiflight` does not replace coding agents. It sits beside them and creates evidence: what changed, what was run, what failed, and what still needs review.

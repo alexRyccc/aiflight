@@ -13,6 +13,14 @@ const runGit = (args: string[], cwd: string): string => {
   }
 }
 
+const parseStatusPath = (line: string) => {
+  const path = line.slice(3).trim()
+  const renameTarget = path.split(' -> ').at(-1)
+  return (renameTarget ?? path).replace(/^"|"$/g, '')
+}
+
+const isInternalPath = (path: string) => path === '.aiflight' || path.startsWith('.aiflight/')
+
 export const isGitRepository = (cwd: string): boolean => {
   return runGit(['rev-parse', '--is-inside-work-tree'], cwd) === 'true'
 }
@@ -27,19 +35,23 @@ export const getGitSnapshot = (cwd: string, includeDiff = false): GitSnapshot =>
     }
   }
 
-  const status = runGit(['status', '--short'], cwd)
-  const changedFiles = status
-    .split(/\r?\n/)
-    .map((line) => line.trim().slice(2).trim())
-    .filter(Boolean)
+  const status = runGit(['status', '--porcelain=v1'], cwd)
+  const statusLines = status.split(/\r?\n/).filter((line) => line && !isInternalPath(parseStatusPath(line)))
+  const stagedFiles = statusLines.filter((line) => line[0] !== ' ' && line[0] !== '?').map(parseStatusPath)
+  const unstagedFiles = statusLines.filter((line) => line[1] !== ' ' && line[1] !== '?').map(parseStatusPath)
+  const untrackedFiles = statusLines.filter((line) => line.startsWith('??')).map(parseStatusPath)
+  const changedFiles = [...stagedFiles, ...unstagedFiles, ...untrackedFiles]
   const snapshot: GitSnapshot = {
     status,
     changedFiles: Array.from(new Set(changedFiles)),
-    diffStat: runGit(['diff', '--stat'], cwd),
+    stagedFiles: Array.from(new Set(stagedFiles)),
+    unstagedFiles: Array.from(new Set(unstagedFiles)),
+    untrackedFiles: Array.from(new Set(untrackedFiles)),
+    diffStat: runGit(['diff', '--stat', 'HEAD'], cwd),
   }
 
   if (includeDiff) {
-    snapshot.diff = runGit(['diff'], cwd)
+    snapshot.diff = runGit(['diff', 'HEAD'], cwd)
   }
 
   return snapshot
