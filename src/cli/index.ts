@@ -1,25 +1,35 @@
 #!/usr/bin/env node
 import { spawnSync } from 'child_process'
-import { existsSync, readFileSync, rmSync } from 'fs'
-import { createServer } from 'http'
-import { join } from 'path'
-import { fileURLToPath } from 'url'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
+import { dirname, join } from 'path'
 import { Command } from 'commander'
 import type { FlightEvent, FlightSession } from '../shared/session.js'
-import { getGitSnapshot } from './git.js'
-import { buildSummary } from './summary.js'
+import { getGitSnapshot, isGitRepository } from './git.js'
+import { buildSummary, exportMarkdown } from './report.js'
+import { serveReport } from './server.js'
 import {
   currentPath,
   hasCurrentSession,
+  latestSession,
+  listSessions,
   loadCurrentSession,
+  loadSession,
   reportDataPath,
   saveCurrentSession,
   saveReportData,
+  sessionPath,
 } from './storage.js'
 
 const now = () => new Date().toISOString()
 const makeId = () => new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)
 const eventId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+const printTable = (rows: string[][]) => {
+  const widths = rows[0].map((_, index) => Math.max(...rows.map((row) => row[index].length)))
+  for (const row of rows) {
+    console.log(row.map((cell, index) => cell.padEnd(widths[index])).join('  '))
+  }
+}
 
 const appendEvent = (cwd: string, event: FlightEvent) => {
   const session = loadCurrentSession(cwd)
@@ -34,67 +44,36 @@ const ensureCurrent = (cwd: string) => {
   }
 }
 
+const resolveSession = (cwd: string, id?: string) => {
+  if (id) {
+    if (!existsSync(sessionPath(cwd, id))) throw new Error(`Session ${id} was not found.`)
+    return loadSession(cwd, id)
+  }
+  const session = latestSession(cwd)
+  if (!session) throw new Error('No sessions found. Run `aiflight start "<task>"` first.')
+  return session
+}
+
 const openUrl = (url: string) => {
   const command = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open'
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url]
   spawnSync(command, args, { stdio: 'ignore', shell: false })
 }
 
-const serveReport = (cwd: string) => {
-  const reportFile = reportDataPath(cwd)
-  if (!existsSync(reportFile)) {
-    throw new Error('No report data found. Run `aiflight finish` first.')
-  }
-
-  const distDir = join(fileURLToPath(new URL('../../dist', import.meta.url)))
-  const indexFile = join(distDir, 'index.html')
-  if (!existsSync(indexFile)) {
-    throw new Error('Report UI is not built. Run `npm run build` in the aiflight project.')
-  }
-
-  const server = createServer((req, res) => {
-    const url = req.url ?? '/'
-    if (url === '/session-data.json') {
-      res.setHeader('content-type', 'application/json')
-      res.end(readFileSync(reportFile))
-      return
-    }
-
-    const safePath = url === '/' ? '/index.html' : url.split('?')[0]
-    const file = join(distDir, safePath)
-    if (!file.startsWith(distDir) || !existsSync(file)) {
-      res.statusCode = 404
-      res.end('Not found')
-      return
-    }
-
-    const ext = file.split('.').pop()
-    const type = ext === 'js' ? 'text/javascript' : ext === 'css' ? 'text/css' : 'text/html'
-    res.setHeader('content-type', type)
-    res.end(readFileSync(file))
-  })
-
-  server.listen(0, () => {
-    const address = server.address()
-    const port = typeof address === 'object' && address ? address.port : 0
-    const url = `http://127.0.0.1:${port}`
-    console.log(`Aiflight report is running at ${url}`)
-    openUrl(url)
-  })
-}
-
 const program = new Command()
 
-program.name('aiflight').description('Record AI-assisted development sessions.').version('0.1.0')
+program.name('aiflight').description('Record AI-assisted development sessions.').version('0.2.0')
 
 program
   .command('start')
   .argument('<task>', 'Task name or goal')
-  .action((task: string) => {
+  .option('--force', 'Replace an unfinished current session pointer')
+  .action((task: string, options: { force?: boolean }) => {
     const cwd = process.cwd()
-    if (hasCurrentSession(cwd)) {
-      throw new Error('An active session already exists. Run `aiflight finish` before starting another.')
+    if (hasCurrentSession(cwd) && !options.force) {
+      throw new Error('An active session already exists. Run `aiflight finish` before starting another, or pass --force.')
     }
+    if (options.force) rmSync(currentPath(cwd), { force: true })
 
     const session: FlightSession = {
       id: makeId(),
@@ -163,7 +142,7 @@ program
     console.log(`Recorded command exit code ${result.status ?? 1}.`)
   })
 
-program.command('snapshot').action(() => {
+program.command('snapshot').description('Record current Git status and diff stats').action(() => {
   const cwd = process.cwd()
   ensureCurrent(cwd)
   const git = getGitSnapshot(cwd)
@@ -177,18 +156,20 @@ program.command('snapshot').action(() => {
   console.log(`Snapshot recorded with ${git.changedFiles.length} changed file(s).`)
 })
 
-program.command('status').action(() => {
+program.command('status').description('Show the active session').action(() => {
   const cwd = process.cwd()
   ensureCurrent(cwd)
   const session = loadCurrentSession(cwd)
   const last = session.events.at(-1)
+  const commands = session.events.filter((event) => event.kind === 'command')
   console.log(`Task: ${session.task}`)
   console.log(`Session: ${session.id}`)
   console.log(`Events: ${session.events.length}`)
+  console.log(`Commands: ${commands.length}`)
   console.log(`Last event: ${last?.title ?? 'none'}`)
 })
 
-program.command('finish').action(() => {
+program.command('finish').description('Finalize the active session and prepare report data').action(() => {
   const cwd = process.cwd()
   ensureCurrent(cwd)
   const session = loadCurrentSession(cwd)
@@ -201,8 +182,94 @@ program.command('finish').action(() => {
   console.log(`Finished session ${session.id}. Report data written to .aiflight/report-session.json`)
 })
 
-program.command('open').action(() => {
-  serveReport(process.cwd())
+program.command('list').description('List recorded sessions').action(() => {
+  const cwd = process.cwd()
+  const sessions = listSessions(cwd)
+  if (sessions.length === 0) {
+    console.log('No aiflight sessions found.')
+    return
+  }
+
+  printTable([
+    ['ID', 'STATUS', 'CMDS', 'FAIL', 'FILES', 'RISKS', 'TASK'],
+    ...sessions.map((session) => [
+      session.id,
+      session.finishedAt ? 'done' : 'open',
+      String(session.commandCount),
+      String(session.failedCommandCount),
+      String(session.changedFileCount),
+      String(session.riskCount),
+      session.task,
+    ]),
+  ])
+})
+
+program
+  .command('show')
+  .argument('[id]', 'Session id, defaults to latest')
+  .description('Print a concise session report')
+  .action((id?: string) => {
+    const session = resolveSession(process.cwd(), id)
+    const summary = session.summary ?? buildSummary(session)
+    console.log(`Task: ${session.task}`)
+    console.log(`Session: ${session.id}`)
+    console.log(`Commands: ${summary.commandCount} (${summary.failedCommandCount} failed)`)
+    console.log(`Changed files: ${summary.changedFileCount}`)
+    console.log(`Risks: ${summary.riskCount}`)
+    if (summary.risks.length) {
+      console.log('\nRisks:')
+      for (const risk of summary.risks) console.log(`- ${risk}`)
+    }
+  })
+
+program
+  .command('export')
+  .argument('[id]', 'Session id, defaults to latest')
+  .option('-f, --format <format>', 'markdown or json', 'markdown')
+  .option('-o, --out <path>', 'Output file path')
+  .description('Export a session report')
+  .action((id: string | undefined, options: { format: string; out?: string }) => {
+    const cwd = process.cwd()
+    const session = resolveSession(cwd, id)
+    const format = options.format.toLowerCase()
+    if (!['markdown', 'json'].includes(format)) throw new Error('Format must be markdown or json.')
+
+    const output = format === 'json' ? `${JSON.stringify(session, null, 2)}\n` : `${exportMarkdown(session)}\n`
+    const out = options.out ?? join(cwd, '.aiflight', `${session.id}.${format === 'json' ? 'json' : 'md'}`)
+    mkdirSync(dirname(out), { recursive: true })
+    writeFileSync(out, output, 'utf8')
+    console.log(`Exported ${format} report to ${out}`)
+  })
+
+program
+  .command('open')
+  .argument('[id]', 'Session id, defaults to latest')
+  .option('--host <host>', 'Host to bind', '127.0.0.1')
+  .option('--port <port>', 'Port to bind, defaults to a random free port')
+  .option('--no-browser', 'Do not open the browser automatically')
+  .description('Serve the report UI for a session')
+  .action((id: string | undefined, options: { host: string; port?: string; browser?: boolean }) => {
+    const session = resolveSession(process.cwd(), id)
+    serveReport(session, {
+      host: options.host,
+      port: options.port ? Number(options.port) : undefined,
+      onReady: (url) => {
+        console.log(`Aiflight report is running at ${url}`)
+        if (options.browser !== false) openUrl(url)
+      },
+    })
+  })
+
+program.command('doctor').description('Check local project readiness for recording').action(() => {
+  const cwd = process.cwd()
+  const rows = [
+    ['Check', 'Result'],
+    ['Git repository', isGitRepository(cwd) ? 'ok' : 'missing'],
+    ['Active session', hasCurrentSession(cwd) ? 'yes' : 'no'],
+    ['Stored sessions', String(listSessions(cwd).length)],
+    ['Latest report data', existsSync(reportDataPath(cwd)) ? 'found' : 'missing'],
+  ]
+  printTable(rows)
 })
 
 program.parseAsync().catch((error: unknown) => {

@@ -26,9 +26,13 @@ export type SessionSummary = {
   failedCommandCount: number
   noteCount: number
   changedFileCount: number
+  snapshotCount: number
+  durationMs: number
+  verificationCommands: string[]
   riskCount: number
   prDescription: string
   risks: string[]
+  nextSteps: string[]
 }
 
 export type FlightSession = {
@@ -42,6 +46,18 @@ export type FlightSession = {
   finalGit?: GitSnapshot
   events: FlightEvent[]
   summary?: SessionSummary
+}
+
+export type SessionListItem = {
+  id: string
+  task: string
+  createdAt: string
+  finishedAt?: string
+  eventCount: number
+  commandCount: number
+  failedCommandCount: number
+  changedFileCount: number
+  riskCount: number
 }
 
 export const emptyGitSnapshot = (): GitSnapshot => ({

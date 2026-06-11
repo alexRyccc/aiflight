@@ -16,6 +16,7 @@ describe('buildSummary', () => {
     const summary = buildSummary(baseSession())
     expect(summary.commandCount).toBe(0)
     expect(summary.risks).toContain('No commands were recorded. Verification evidence is thin.')
+    expect(summary.nextSteps).toContain('Run at least one build, test, lint, or typecheck command through `aiflight run`.')
   })
 
   it('records failed commands without dropping PR evidence', () => {
@@ -40,6 +41,7 @@ describe('buildSummary', () => {
     const summary = buildSummary(session)
     expect(summary.failedCommandCount).toBe(1)
     expect(summary.changedFileCount).toBe(1)
+    expect(summary.verificationCommands).toEqual(['npm test'])
     expect(summary.prDescription).toContain('Failed commands: 1')
   })
 })

@@ -31,11 +31,19 @@ Session files are written to `.aiflight/sessions`. The finished report data is w
 - `aiflight snapshot` records current Git status and diff stats.
 - `aiflight status` prints the active session state.
 - `aiflight finish` finalizes the session and builds report data.
-- `aiflight open` serves and opens the local report UI.
+- `aiflight list` shows recorded sessions.
+- `aiflight show [id]` prints a concise report for a session.
+- `aiflight export [id] --format markdown|json` writes a portable report file.
+- `aiflight open [id] --no-browser --port 5173` serves the report UI for any stored session.
+- `aiflight doctor` checks Git, session, and report readiness.
+
+## Report UI
+
+The workbench shows the session timeline, command evidence with expandable output, change surface, risk checks, next steps, and a PR description block that can be copied directly into GitHub.
 
 ## Design
 
-The first version is intentionally local-first and model-free. It does not replace coding agents. It sits beside them and creates evidence: what changed, what was run, what failed, and what still needs review.
+The first versions are intentionally local-first and model-free. `aiflight` does not replace coding agents. It sits beside them and creates evidence: what changed, what was run, what failed, and what still needs review.
 
 ## License
 
